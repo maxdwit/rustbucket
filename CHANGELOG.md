@@ -3,6 +3,12 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-04)
+
+### Fixed
+- Dependency `pin-project-lite` 0.2.18 → 0.2.19: 0.2.18 was yanked from crates.io, which made `make audit-deps`
+  (and the daily CI run) fail. No behaviour change.
+
 ## Unreleased (2026-11-28, after the first public commit)
 
 ### Added
