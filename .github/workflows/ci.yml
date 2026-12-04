@@ -1,4 +1,4 @@
-# Not run yet (this branch is a preview): it uses only `make` targets, like a human would.
+# Uses only `make` targets, like a human would.
 # New vulnerability advisories appear without any code change, so the two scans also run every day.
 name: ci
 on:
@@ -14,7 +14,7 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make check          # fmt + clippy + tests, inside a rust container
       - run: make audit-pii
 
@@ -22,13 +22,13 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make smoke          # builds the one-container image and probes it over TLS
 
   deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make audit-deps     # cargo audit (RustSec) + cargo deny (advisories, licenses, bans, sources)
       - run: make audit-js       # npm audit + signatures for the editor's JavaScript
       - run: make editor-check   # the committed bundle is what the lockfile builds
@@ -36,6 +36,6 @@ jobs:
   image-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make image
       - run: make scan-image     # Trivy: fixable HIGH/CRITICAL CVEs and secrets in the image
