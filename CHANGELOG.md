@@ -3,6 +3,12 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-06)
+
+### Changed
+- Weekly dependency update (`cargo update`, 34 crates, among them `hyper` 1.13, `http` 1.6, `rustls` 0.23.48, `zip` 9.9, `sha2`, `clap`).
+  No behaviour change; `cargo audit`, `cargo deny`, `npm audit`, the Trivy image scan, the smoke test and all tests pass.
+
 ## Unreleased (2026-12-04)
 
 ### Fixed
