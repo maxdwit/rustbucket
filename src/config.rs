@@ -37,6 +37,15 @@ pub struct Config {
     pub editor: bool,
     /// Largest text the live editor opens or keeps (bytes).
     pub editor_max_bytes: u64,
+    /// Most write requests (PUT, MKCOL, DELETE, MOVE, COPY, PROPPATCH) served at the same time, all users together; 0 = no limit.
+    /// Beyond it a request waits a few seconds, then gets 503 + `Retry-After`.
+    pub write_limit: u32,
+    /// Same, per user (named in the Basic auth header); the surplus gets 503 + `Retry-After` at once; 0 = no limit.
+    pub write_limit_per_user: u32,
+    /// A request body that sends no byte for this many seconds is aborted (and its temp file removed); 0 = no limit.
+    pub upload_idle_secs: u64,
+    /// Longest a PROPFIND / REPORT / SEARCH may take (and, times 5, a MOVE/COPY/DELETE/MKCOL), seconds; 0 = no limit.
+    pub query_timeout_secs: u64,
 }
 
 impl Default for Config {
@@ -56,6 +65,10 @@ impl Default for Config {
             metrics_token: None,
             editor: true,
             editor_max_bytes: 2 << 20,
+            write_limit: 64,
+            write_limit_per_user: 8,
+            upload_idle_secs: 60,
+            query_timeout_secs: 120,
         }
     }
 }
@@ -149,6 +162,28 @@ impl Config {
         }
         if let Some(v) = lookup("RUSTBUCKET_MAX_FILE_SIZE") {
             self.max_file_size = parse("RUSTBUCKET_MAX_FILE_SIZE", &v)?;
+        }
+        for (key, field) in [
+            ("RUSTBUCKET_WRITE_LIMIT", &mut self.write_limit),
+            (
+                "RUSTBUCKET_WRITE_LIMIT_PER_USER",
+                &mut self.write_limit_per_user,
+            ),
+        ] {
+            if let Some(v) = lookup(key) {
+                *field = parse(key, &v)?;
+            }
+        }
+        for (key, field) in [
+            ("RUSTBUCKET_UPLOAD_IDLE_SECS", &mut self.upload_idle_secs),
+            (
+                "RUSTBUCKET_QUERY_TIMEOUT_SECS",
+                &mut self.query_timeout_secs,
+            ),
+        ] {
+            if let Some(v) = lookup(key) {
+                *field = parse(key, &v)?;
+            }
         }
         Ok(())
     }

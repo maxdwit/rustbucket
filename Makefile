@@ -3,6 +3,7 @@
 
 IMAGE     ?= rustbucket:preview
 NAME      ?= rustbucket
+MEMORY    ?= 1g
 PORT      ?= 8443
 # address the port is published on: localhost only by default; BIND=0.0.0.0 to serve other devices
 BIND      ?= 127.0.0.1
@@ -16,7 +17,7 @@ NODE_IMAGE ?= node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534
 BUILD_ARGS = --build-arg PKG_DATE=$$(date -u +%Y%m%d) --build-arg BUILD_DATE=$$(date -u +%Y-%m-%dT%H:%M:%SZ) --build-arg GIT_COMMIT=$$(git describe --always --dirty --abbrev=7 2>/dev/null || echo unknown)
 
 .DEFAULT_GOAL := help
-.PHONY: help image run start stop restart rm logs status shell password user cert purge backup restore smoke \
+.PHONY: help e2e-mrt image run start stop restart rm logs status shell password user cert purge backup restore smoke \
         test fmt clippy check audit-pii audit-deps audit-js scan-image editor-bundle editor-check js-inventory e2e version bump-version
 
 help:
@@ -58,6 +59,7 @@ run:
 	@docker image inspect $(IMAGE) >/dev/null 2>&1 || $(MAKE) image
 	@docker container inspect $(NAME) >/dev/null 2>&1 && { echo "container '$(NAME)' exists: make start / make restart, or make rm first"; exit 1; } || true
 	docker run -d --name $(NAME) --restart unless-stopped -p $(BIND):$(PORT):8443 \
+	  --memory $(MEMORY) --pids-limit 512 --log-opt max-size=20m --log-opt max-file=10 \
 	  -v $(NAME)-data:/data -v $(NAME)-db:/db -v $(NAME)-certs:/certs \
 	  -e RB_TLS_NAMES='$(TLS_NAMES)' $(IMAGE)
 	@echo "starting: https://localhost:$(PORT)/  (self-signed certificate: accept the warning, or 'make cert' and trust it)"
@@ -121,6 +123,10 @@ restore:
 	@for i in $$(seq 1 60); do docker exec $(NAME) rustbucket healthcheck >/dev/null 2>&1 && break; sleep 1; done
 	docker exec $(NAME) rustbucket scan --dry-run
 	@echo "restored. If the scan above lists differences (files changed after the snapshot): docker exec $(NAME) rustbucket scan"
+
+# load test (local only, needs a few GB of disk): MB=1400 by default
+e2e-mrt:
+	scripts/e2e_mrt.sh $(E2EARGS)
 
 smoke:
 	scripts/smoke.sh

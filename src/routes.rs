@@ -9,7 +9,7 @@ use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tower_http::trace::{DefaultMakeSpan, TraceLayer};
 
 use crate::auth::{self, AuthUser};
 use crate::config::Config;
@@ -32,6 +32,8 @@ pub struct AppState {
     pub throttle_hard: Arc<Throttle>,
     pub store: crate::storage::Store,
     pub metrics: Arc<crate::ops::Metrics>,
+    /// concurrency limits for write requests
+    pub limits: Arc<crate::ops::Limits>,
     /// open rooms of the live editor
     pub editors: Arc<crate::editor::Editors>,
 }
@@ -60,6 +62,10 @@ impl AppState {
         let throttle = Arc::new(Throttle::new(5, std::time::Duration::from_secs(600)));
         let throttle_hard = Arc::new(Throttle::new(30, std::time::Duration::from_secs(3600)));
         crate::auth::warm_up(); // the dummy hash for unknown users must not be computed lazily on a request
+        let limits = Arc::new(crate::ops::Limits::new(
+            config.write_limit,
+            config.write_limit_per_user,
+        ));
         let store = crate::storage::Store::new(pool.clone(), config.data_dir.clone())
             .with_versions_max(config.versions_max as usize);
         Self {
@@ -68,6 +74,7 @@ impl AppState {
             throttle,
             throttle_hard,
             store,
+            limits,
             metrics: crate::ops::shared(),
             editors: Arc::default(),
         }
@@ -128,6 +135,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/index.php/204", get(|| async { StatusCode::NO_CONTENT }))
         .route("/metrics", get(crate::ops::metrics))
+        .route("/metrics/requests", get(crate::ops::requests))
         .merge(crate::login::router())
         .merge(crate::dav::router())
         .merge(crate::uploads::router())
@@ -145,7 +153,8 @@ pub fn router(state: AppState) -> Router {
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(tracing::Level::INFO))
-                .on_response(DefaultOnResponse::new().level(tracing::Level::INFO)),
+                // the access line (with user, path, user agent, 499 for abandoned requests) is written by ops::layer
+                .on_response(()),
         )
         .with_state(state)
 }
@@ -223,17 +232,35 @@ async fn capabilities(
     ocs::respond(version, ocs::negotiate(q.as_deref(), &headers), caps)
 }
 
+/// Health = the database answers AND the data volume accepts a write (a container that only looks alive must show as unhealthy).
 async fn health(State(s): State<AppState>) -> Response {
-    match sqlx::query_scalar::<_, i64>("SELECT 1")
+    let db = sqlx::query_scalar::<_, i64>("SELECT 1")
         .fetch_one(&s.pool)
         .await
+        .map_err(|e| e.to_string());
+    let probe = s.config.data_dir.join(".healthcheck");
+    let disk = match tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        tokio::fs::write(&probe, b"ok"),
+    )
+    .await
     {
-        Ok(_) => Json(json!({"status": "ok"})).into_response(),
-        Err(e) => {
-            tracing::error!(error = %e, "health check failed");
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("write timed out".to_string()),
+    };
+    match (db, disk) {
+        (Ok(_), Ok(())) => Json(json!({"status": "ok"})).into_response(),
+        (db, disk) => {
+            tracing::error!(db = ?db.err(), disk = ?disk.as_ref().err(), "health check failed");
+            let what = if disk.is_err() {
+                "data volume not writable"
+            } else {
+                "db unavailable"
+            };
             (
                 StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"status": "db unavailable"})),
+                Json(json!({"status": what})),
             )
                 .into_response()
         }
