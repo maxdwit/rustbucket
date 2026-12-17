@@ -3,6 +3,16 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-17)
+
+### Security
+- Dependency `serde_json` 1.0.154 → 1.0.157 fixes RUSTSEC-2026-0649 (`RawValue` from a map skipped JSON validation), RUSTSEC-2026-0650
+  (parsing untrusted input could overflow the stack) and RUSTSEC-2026-0659 (a `bool` map key could produce a non-UTF-8 error message).
+
+### Changed
+- Weekly dependency update (`cargo update`, 43 crates, among them `hyper` 1.13.1, `rustls` 0.23.49, `tokio` 1.54.2, `serde` 1.0.230,
+  `tar` 0.4.47). `cargo audit`, `cargo deny`, `npm audit`, the Trivy image scan, the smoke test and all tests pass.
+
 ## Unreleased (2026-12-06)
 
 ### Changed
