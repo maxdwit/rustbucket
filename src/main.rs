@@ -41,6 +41,8 @@ enum Cmd {
     Backup { dest: PathBuf },
     /// Probe /health on the local listener (for container HEALTHCHECK).
     Healthcheck,
+    /// List the requests the running server is serving right now, oldest first (needs RUSTBUCKET_METRICS_TOKEN).
+    Requests,
     /// Print version and build number (what Admin > About shows).
     Version,
     #[command(subcommand)]
@@ -128,6 +130,34 @@ async fn healthcheck(cfg: &Config) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `rustbucket requests`: ask the local listener for the request list (the same token as `/metrics`).
+async fn requests(cfg: &Config) -> anyhow::Result<()> {
+    let token = cfg
+        .metrics_token
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("RUSTBUCKET_METRICS_TOKEN is not set"))?;
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", cfg.listen.port())).await?;
+    let req = format!(
+        "GET /metrics/requests HTTP/1.0\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n\r\n"
+    );
+    s.write_all(req.as_bytes()).await?;
+    let mut buf = String::new();
+    s.read_to_string(&mut buf).await?;
+    let (head, body) = buf.split_once("\r\n\r\n").unwrap_or((&buf, ""));
+    anyhow::ensure!(
+        head.contains(" 200"),
+        "{}",
+        head.lines().next().unwrap_or("")
+    );
+    if body.is_empty() {
+        println!("no request in flight");
+    } else {
+        println!("age_s\tmethod\tuser\tpath\tuser-agent");
+        print!("{body}");
+    }
+    Ok(())
+}
+
 async fn shutdown() {
     let ctrl_c = tokio::signal::ctrl_c();
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -151,6 +181,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Cmd::Healthcheck => healthcheck(&cfg).await,
+        Cmd::Requests => requests(&cfg).await,
         Cmd::Scan {
             uid,
             dry_run,

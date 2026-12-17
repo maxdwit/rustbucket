@@ -532,12 +532,14 @@ pub(crate) async fn receive_body(
     st: &AppState,
     o: &Owner,
     body: Body,
-) -> Result<(PathBuf, i64, String), UploadError> {
+) -> Result<(TmpFile, i64, String), UploadError> {
     let (tmp, mut file) = st
         .store
         .new_tmp(o)
         .await
         .map_err(|e| UploadError::Response(internal(e)))?;
+    // a client that disappears mid-body drops this future: the guard still removes the temp file
+    let mut guard = TmpFile(tmp.clone());
     let cleanup = |tmp: PathBuf| async move {
         let _ = tokio::fs::remove_file(&tmp).await;
     };
@@ -578,7 +580,33 @@ pub(crate) async fn receive_body(
         return Err(UploadError::Response(internal(e)));
     }
     let hex: String = sha.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    Ok((tmp, size, hex))
+    guard.0 = PathBuf::new(); // the temp file now belongs to the returned TmpFile
+    Ok((TmpFile(tmp), size, hex))
+}
+
+/// A temp file that is removed when this value goes away, whatever the way: an error, or the client vanishing
+/// (the request future is dropped). After a successful rename the path no longer exists and the removal does nothing.
+pub(crate) struct TmpFile(PathBuf);
+
+impl std::ops::Deref for TmpFile {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for TmpFile {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TmpFile {
+    fn drop(&mut self) {
+        if !self.0.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
 }
 
 /// Options of a PUT (or of the MOVE that finishes a chunked upload) from the request headers.

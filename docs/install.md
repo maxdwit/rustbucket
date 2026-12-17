@@ -57,6 +57,10 @@ and keep idle connections for a while (`proxy_read_timeout`). Without it the edi
 | `RUSTBUCKET_DATABASE_URL` | `sqlite:///db/rustbucket.db` | SQLite file (WAL) |
 | `RUSTBUCKET_DATA_DIR` | `/data` | the files (`<user>/files`, `trash`, `versions`, `uploads`, `tmp`; `.appdata` = preview cache) |
 | `RUSTBUCKET_MAX_FILE_SIZE` | `1073741824` | largest file in bytes (0 = unlimited); applies to plain and chunked uploads |
+| `RUSTBUCKET_WRITE_LIMIT` | `64` | write requests (PUT, MKCOL, DELETE, MOVE, COPY, PROPPATCH) served at the same time, all users together; the surplus waits 3 s, then gets 503 + `Retry-After` (0 = no limit) |
+| `RUSTBUCKET_WRITE_LIMIT_PER_USER` | `8` | the same per user (the user name of the Basic auth header); the surplus gets 503 at once (0 = no limit) |
+| `RUSTBUCKET_UPLOAD_IDLE_SECS` | `60` | a PUT body that sends no byte for this long is aborted and its temp file removed (0 = no limit) |
+| `RUSTBUCKET_QUERY_TIMEOUT_SECS` | `120` | longest PROPFIND / REPORT / SEARCH; MOVE/COPY/DELETE/MKCOL get five times that (0 = no limit) |
 | `RUSTBUCKET_TRASH_RETENTION_DAYS` | `30` | days a deleted item stays in the trash (0 = until emptied) |
 | `RUSTBUCKET_VERSION_RETENTION_DAYS` | `90` | days an old version is kept (0 = no age limit) |
 | `RUSTBUCKET_VERSIONS_MAX` | `50` | old versions kept per file |

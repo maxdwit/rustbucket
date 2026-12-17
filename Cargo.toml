@@ -12,6 +12,7 @@ axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 clap = { version = "4.6.9", features = ["derive", "env"] }
 getrandom = "0.4.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
 ipnet = { version = "2.12.2", features = ["serde"] }

@@ -12,6 +12,22 @@
   and `rustbucket trash empty <uid>` give it back; lower `RUSTBUCKET_TRASH_RETENTION_DAYS` / `VERSIONS_MAX` if needed.
 - **Throttling:** 5 failed logins per client IP and 10 minutes, then 429 for the rest of the window (also for the web
   login and the password check of the settings page). Password hashing runs on at most 4 threads at a time.
+- **Limits and deadlines:** write requests are capped (`RUSTBUCKET_WRITE_LIMIT`, `_PER_USER`): the surplus gets `503` + `Retry-After`, which sync
+  clients retry. An upload that stops sending bytes is aborted after `RUSTBUCKET_UPLOAD_IDLE_SECS` (a slow but steady upload is never cut);
+  PROPFIND/REPORT/SEARCH have a deadline (`RUSTBUCKET_QUERY_TIMEOUT_SECS`). A client that vanishes mid-upload cancels the request and its temp file is removed at once.
+- **What is the server doing right now:** `rustbucket requests` (`docker exec rustbucket rustbucket requests`; needs `RUSTBUCKET_METRICS_TOKEN`) lists
+  the requests in flight, oldest first, with age, method, user, path and user agent. The same list is `GET /metrics/requests` (same token).
+  `/metrics` has `rustbucket_http_oldest_request_seconds` (alert when it stays above a few minutes), `_client_closed_total` (client gave up, like nginx 499),
+  `_overloaded_total` (503 from the write limits), `_upload_idle_timeouts_total`, `_deadline_timeouts_total` and `rustbucket_write_requests_busy`.
+  Example alert (Prometheus): `rustbucket_http_oldest_request_seconds > 600` for 5 minutes.
+- **Access log:** one line per request with `target":"access"`: method, path (capped; one-time secrets cut), claimed Basic-auth user (`""` for browser sessions), user agent, status
+  (499 = the client left before the response) and `ms`.
+- **Container limits:** `make run` starts the container with `--memory 1g` (`MEMORY=`), `--pids-limit 512` and a rotating log (10 x 20 MB); add `--cpus` on a shared host. The image `HEALTHCHECK`
+  (`/health`) fails when the database does not answer or the data volume does not accept a write.
+- **Restart without losing the evidence:** save the log first (`docker logs rustbucket > rustbucket-$(date +%F-%H%M).log`), then `make restart`
+  (`docker restart`: the container and its log stay); do not remove the container for this.
+- **Load test:** `scripts/e2e_mrt.sh` (local only, several GB of disk): an "MRT export" of about 1.4 GB in thousands of small, deeply nested files uploaded
+  by one client while two others keep syncing, then an aborted and resumed run. It refuses to run against a remote docker.
 - **Large uploads:** chunked upload (`/remote.php/dav/uploads`) keeps chunks under `data/<user>/uploads`; abandoned ones are
   removed after 24 hours. Your proxy must allow long requests and large bodies (no body size limit, generous timeouts).
 

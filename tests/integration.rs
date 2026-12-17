@@ -64,7 +64,11 @@ async fn migrations_up_down_up() {
 async fn status_capabilities_health() {
     let (_c, pool) = db_pool().await;
     db::migrate(&pool).await.unwrap();
-    let app = router(AppState::new(pool, Arc::new(Config::default())));
+    let cfg = Config {
+        data_dir: _c.path().to_path_buf(),
+        ..Config::default()
+    };
+    let app = router(AppState::new(pool.clone(), Arc::new(cfg)));
 
     let (st, ct, body) = get(&app, "/status.php", None).await;
     assert_eq!(st, StatusCode::OK);
@@ -86,6 +90,16 @@ async fn status_capabilities_health() {
 
     let (st, _, _) = get(&app, "/health", None).await;
     assert_eq!(st, StatusCode::OK);
+
+    // a data volume that does not accept writes (missing, read-only, full) makes the container unhealthy
+    let cfg = Config {
+        data_dir: _c.path().join("does-not-exist"),
+        ..Config::default()
+    };
+    let broken = router(AppState::new(pool, Arc::new(cfg)));
+    let (st, _, body) = get(&broken, "/health", None).await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body.contains("data volume not writable"));
 }
 
 #[tokio::test]

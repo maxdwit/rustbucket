@@ -3,6 +3,33 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-17, resilience)
+
+### Improvement over Nextcloud 35: one stuck client can no longer take the server down
+**The problem in Nextcloud 35.** On a Nextcloud 35 server (PHP behind Apache and nginx) a sync client uploading a removable-media export
+(about 1.4 GB in thousands of small files, 5 parallel PUTs per folder) caused requests that never ended: PHP has no execution limit there
+(`max_execution_time = 0`). The proxy answered 504 after 20 minutes, but the worker kept running at 100 % of a core. Five workers were lost
+every two hours; after two days all workers were busy, every request failed (load 103) and the server was down for about 25 hours.
+A graceful restart did not help (it waits for running requests), the file locks of the dead uploads kept clients out for another hour,
+and the evidence was hard to get: the logs had no request duration and nobody could list the running requests.
+
+**What rustbucket does instead.**
+- **A vanished or stalled client costs nothing.** An upload that sends no byte for `RUSTBUCKET_UPLOAD_IDLE_SECS` (60) is aborted, and when
+  the client disappears the request is cancelled at once and its temporary file is removed. No worker is lost, no lock stays behind
+  (rustbucket holds no file locks that could outlive a request).
+- **Slow queries have a deadline.** PROPFIND/REPORT/SEARCH are limited to `RUSTBUCKET_QUERY_TIMEOUT_SECS` (120), MOVE/COPY/DELETE/MKCOL to five times that.
+- **Nobody can use the server up.** At most `RUSTBUCKET_WRITE_LIMIT` (64) write requests run at the same time and
+  `RUSTBUCKET_WRITE_LIMIT_PER_USER` (8) per user; the surplus gets `503` with `Retry-After`, which sync clients retry, so the other users keep working.
+- **You see what is stuck.** The access log has user, path, user agent and duration per request (499 = the client left before the
+  response). `/metrics` gains `rustbucket_http_oldest_request_seconds` (alert on it), `_client_closed_total`, `_overloaded_total`,
+  `_upload_idle_timeouts_total`, `_deadline_timeouts_total` and `rustbucket_write_requests_busy`. `rustbucket requests` (and
+  `GET /metrics/requests`, same token) lists the requests in flight, oldest first, with age, user and path.
+- **A sick container is noticed.** The health check (`/health`, image `HEALTHCHECK`) also fails when the data volume does not accept a write;
+  `make run` starts the container with a memory and process limit (`MEMORY=1g`, `--pids-limit 512`) and a rotating log (10 x 20 MB), so a runaway cannot drag down a shared host.
+- **Proven with the same scenario.** `scripts/e2e_mrt.sh` (`make e2e-mrt`, local only) uploads such an export with the real desktop client
+  while two other clients keep syncing, kills the upload half way and resumes it. Result with 400 MB: no 5xx, the other clients' sync
+  rounds stayed under 0.4 s, no temporary files left, no request stuck, index == disk. `0` switches any limit off.
+
 ## Unreleased (2026-12-17)
 
 ### Security
