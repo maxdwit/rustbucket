@@ -3,6 +3,11 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-20)
+
+### Changed
+- Weekly dependency update (5 crates: `zip` 9.10, `cc` 1.15, `libc` 0.2.192, `smallvec` 1.16.7, `block-buffer` 0.12.3). No advisories open; image rebuilt on the current Alpine package set (busybox CVE-2026-124747 fixed in r35).
+
 ## Unreleased (2026-12-17, resilience)
 
 ### Improvement over Nextcloud 35: one stuck client can no longer take the server down
