@@ -45,7 +45,7 @@ smoke test, and the test targets (no Rust toolchain is needed on the host, cargo
 | [docs/js-dependencies.md](docs/js-dependencies.md) | the JavaScript in the browser bundle, with versions and licenses; how CVEs are watched |
 | [docs/alpine.md](docs/alpine.md) | why the image is Alpine, sizes, differences; the old Debian Dockerfile is in `docs/shelf/` |
 | [CHANGELOG.md](CHANGELOG.md) | what changed, including every fix |
-| [CLAUDE.md](CLAUDE.md) | instructions for AI agents (how to use the Makefile, rules for changes) |
+| [AGENTS.md](AGENTS.md) | instructions for AI agents (how to use the Makefile, rules for changes) |
 
 ## The web UI: live editor, viewer, dark mode
 

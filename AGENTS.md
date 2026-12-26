@@ -1,4 +1,4 @@
-# CLAUDE.md - instructions for AI agents working in this repository
+# AGENTS.md - instructions for AI agents working in this repository
 
 rustbucket is a Nextcloud-35-compatible file server in Rust (no PHP): desktop/Android/iOS Nextcloud clients and its own
 web UI talk to it. **This branch is a public preview / test build.** Read `README.md` first, then this file.

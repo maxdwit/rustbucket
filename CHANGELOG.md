@@ -3,6 +3,11 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-26, agents file)
+
+### Changed
+- The instructions for AI agents moved from `CLAUDE.md` to the vendor-neutral `AGENTS.md` (same content).
+
 ## Unreleased (2026-12-26, background scan)
 
 ### Added
@@ -122,7 +127,7 @@ and the evidence was hard to get: the logs had no request duration and nobody co
 - `make smoke` tests a chunked upload (WebDAV chunking v2) through nginx with curl: session, out-of-order chunks, a
   refused assembly with a missing chunk, the final MOVE, byte comparison and cleanup. It also checks that the build
   number is stamped into the image.
-- `make user` (and the other make targets) are described for AI agents in `CLAUDE.md`.
+- `make user` (and the other make targets) are described for AI agents in `AGENTS.md`.
 
 ### Fixed
 - **zlib CVE-2026-85091 (HIGH) in the image**, found by the new `make scan-image`: the pinned Debian base image still had the old

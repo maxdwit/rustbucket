@@ -1,5 +1,5 @@
 # rustbucket - public preview. Everything runs in docker: no Rust toolchain on the host is needed.
-# `make` (or `make help`) lists the targets. AI agents: read CLAUDE.md first.
+# `make` (or `make help`) lists the targets. AI agents: read AGENTS.md first.
 
 IMAGE     ?= rustbucket:preview
 NAME      ?= rustbucket
