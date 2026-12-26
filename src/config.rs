@@ -46,6 +46,12 @@ pub struct Config {
     pub upload_idle_secs: u64,
     /// Longest a PROPFIND / REPORT / SEARCH may take (and, times 5, a MOVE/COPY/DELETE/MKCOL), seconds; 0 = no limit.
     pub query_timeout_secs: u64,
+    /// Minutes between two background scans that pick up files copied into the data folder by hand; 0 = off.
+    pub scan_interval_mins: u64,
+    /// Local time window `HH:MM-HH:MM` (server time zone, TZ) in which those scans run.
+    pub scan_window: String,
+    /// A file modified less than this many seconds ago is left for the next scan (a copy may still run).
+    pub scan_settle_secs: u64,
 }
 
 impl Default for Config {
@@ -69,6 +75,9 @@ impl Default for Config {
             write_limit_per_user: 8,
             upload_idle_secs: 60,
             query_timeout_secs: 120,
+            scan_interval_mins: 10,
+            scan_window: "05:59-23:59".into(),
+            scan_settle_secs: 60,
         }
     }
 }
@@ -175,6 +184,11 @@ impl Config {
             }
         }
         for (key, field) in [
+            (
+                "RUSTBUCKET_SCAN_INTERVAL_MINS",
+                &mut self.scan_interval_mins,
+            ),
+            ("RUSTBUCKET_SCAN_SETTLE_SECS", &mut self.scan_settle_secs),
             ("RUSTBUCKET_UPLOAD_IDLE_SECS", &mut self.upload_idle_secs),
             (
                 "RUSTBUCKET_QUERY_TIMEOUT_SECS",
@@ -184,6 +198,12 @@ impl Config {
             if let Some(v) = lookup(key) {
                 *field = parse(key, &v)?;
             }
+        }
+        if let Some(v) = lookup("RUSTBUCKET_SCAN_WINDOW") {
+            parse_window(&v).ok_or_else(|| {
+                ConfigError::Env("RUSTBUCKET_SCAN_WINDOW", "expected HH:MM-HH:MM".into())
+            })?;
+            self.scan_window = v.trim().into();
         }
         Ok(())
     }
@@ -255,5 +275,44 @@ mod tests {
         assert!(c.is_trusted_proxy("172.18.0.5".parse().unwrap()));
         assert!(c.is_trusted_proxy("::ffff:172.18.0.5".parse().unwrap()));
         assert!(!c.is_trusted_proxy("10.0.0.1".parse().unwrap()));
+    }
+}
+
+/// `"08:00-22:00"` -> minutes since midnight (start, end). A window that wraps midnight is allowed.
+pub fn parse_window(s: &str) -> Option<(u32, u32)> {
+    let hm = |t: &str| {
+        let (h, m) = t.trim().split_once(':')?;
+        let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+        (h < 24 && m < 60).then_some(h * 60 + m)
+    };
+    let (a, b) = s.split_once('-')?;
+    Some((hm(a)?, hm(b)?))
+}
+
+/// Is `minute` (of the local day) inside the window? Start inclusive, end exclusive.
+pub fn in_window((start, end): (u32, u32), minute: u32) -> bool {
+    if start <= end {
+        (start..end).contains(&minute)
+    } else {
+        minute >= start || minute < end
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn window() {
+        let w = parse_window("08:00-22:00").unwrap();
+        assert!(!in_window(w, 7 * 60 + 59));
+        assert!(in_window(w, 8 * 60));
+        assert!(in_window(w, 21 * 60 + 59));
+        assert!(!in_window(w, 22 * 60));
+        let night = parse_window("22:00-06:00").unwrap();
+        assert!(
+            in_window(night, 23 * 60) && in_window(night, 5 * 60) && !in_window(night, 12 * 60)
+        );
+        assert!(parse_window("8-22").is_none() && parse_window("25:00-26:00").is_none());
     }
 }

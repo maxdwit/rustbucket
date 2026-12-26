@@ -3,6 +3,12 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-26, background scan)
+
+### Added
+- **Files copied into the data folder by hand are picked up.** Every 10 minutes, between 05:59 and 23:59 server time (zone from `TZ`), the server compares the disk with its index without taking the write lock; only when something differs does the locked scan (as `rustbucket scan`) run. New, changed and vanished files are found; a file modified less than 60 seconds ago waits for the next round, so a running copy is not served half-finished. Settings: `RUSTBUCKET_SCAN_INTERVAL_MINS` (0 = off), `RUSTBUCKET_SCAN_WINDOW`, `RUSTBUCKET_SCAN_SETTLE_SECS`. A manual `mv` shows up as delete + new file (new file id).
+- The image now ships `tzdata`.
+
 ## Unreleased (2026-12-26)
 
 ### Changed

@@ -20,7 +20,7 @@ RUN touch src/main.rs src/lib.rs && cargo build --release
 FROM alpine:3@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS server
 # security updates at build time (the pinned base is rebuilt only now and then); the date argument re-runs this layer daily
 ARG PKG_DATE=none
-RUN echo "package updates of $PKG_DATE" && apk upgrade --no-cache
+RUN echo "package updates of $PKG_DATE" && apk upgrade --no-cache && apk add --no-cache tzdata
 RUN adduser -S -D -H -u 10001 -s /sbin/nologin rustbucket \
     && mkdir /data /db && chown rustbucket /data /db
 COPY --from=build /src/target/release/rustbucket /usr/local/bin/rustbucket

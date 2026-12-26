@@ -605,6 +605,48 @@ impl Store {
     /// Takes the write lock *before* walking the disk, so no request can change the tree in
     /// between. Refuses to remove (almost) everything unless `force`; `dry_run` rolls back.
     pub async fn scan(&self, o: &Owner, dry_run: bool, force: bool) -> Result<ScanReport, FsError> {
+        self.scan_with(o, dry_run, force, None).await
+    }
+
+    /// The periodic variant: first compares disk and index *without* the write lock (one walk, one
+    /// read of the index) and returns at once when nothing differs, which is the normal case. Only
+    /// when it finds a difference does it run the locked `scan`, which re-checks everything. Files
+    /// younger than `settle_secs` (a copy may still be running) are left for the next round.
+    pub async fn scan_quick(&self, o: &Owner, settle_secs: u64) -> Result<ScanReport, FsError> {
+        self.check_data_dir().await?;
+        let cutoff = unix_now() - settle_secs as i64;
+        let root = self.files_root(o);
+        let disk = tokio::task::spawn_blocking(move || walk(&root))
+            .await
+            .map_err(|e| std::io::Error::other(e.to_string()))??;
+        let db: HashMap<String, Node> =
+            sqlx::query_as(select_node!("WHERE owner_id = $1 AND path <> ''"))
+                .bind(o.id)
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .map(|n: Node| (n.path.clone(), n))
+                .collect();
+        let disk = settle(disk, &db, cutoff);
+        let differs = disk.len() != db.len()
+            || disk.iter().any(|d| {
+                db.get(&d.path).is_none_or(|n| {
+                    n.is_dir != d.is_dir || (!d.is_dir && (n.size != d.size || n.mtime != d.mtime))
+                })
+            });
+        if !differs {
+            return Ok(ScanReport::default());
+        }
+        self.scan_with(o, false, false, Some(cutoff)).await
+    }
+
+    async fn scan_with(
+        &self,
+        o: &Owner,
+        dry_run: bool,
+        force: bool,
+        settle_cutoff: Option<i64>,
+    ) -> Result<ScanReport, FsError> {
         self.check_data_dir().await?;
         self.prep(o).await?;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -619,6 +661,10 @@ impl Store {
             .await?;
         let mut by_path: HashMap<String, Node> =
             db.into_iter().map(|n| (n.path.clone(), n)).collect();
+        let disk = match settle_cutoff {
+            Some(c) => settle(disk, &by_path, c),
+            None => disk,
+        };
         let db_rows = by_path.len().saturating_sub(1); // without the root
         let mut rep = ScanReport::default();
         let mut changed: HashSet<String> = HashSet::new(); // paths whose ancestors need a new etag
@@ -754,6 +800,25 @@ impl Store {
         }
         Ok(rep)
     }
+}
+
+/// Hold back files modified after `cutoff` that are new or differ from the index: a new one is
+/// left out, a known one keeps its indexed size and mtime. The next round picks them up.
+fn settle(disk: Vec<DiskEntry>, db: &HashMap<String, Node>, cutoff: i64) -> Vec<DiskEntry> {
+    disk.into_iter()
+        .filter_map(|mut d| {
+            if d.is_dir || d.mtime <= cutoff {
+                return Some(d);
+            }
+            match db.get(&d.path) {
+                None => None,
+                Some(n) => {
+                    (d.size, d.mtime) = (n.size, n.mtime);
+                    Some(d)
+                }
+            }
+        })
+        .collect()
 }
 
 pub(crate) struct DiskEntry {

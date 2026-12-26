@@ -15,6 +15,7 @@ getrandom = "0.4.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 ipnet = { version = "2.12.2", features = ["serde"] }
 mime_guess = "2.0.5"
 percent-encoding = "2.3.2"

@@ -424,6 +424,7 @@ async fn main() -> anyhow::Result<()> {
                     }
                 });
             }
+            spawn_scan_task(&state);
             let app = router(state);
             axum::serve(
                 listener,
@@ -434,4 +435,66 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+/// Background scan: every `scan_interval_mins`, only inside `scan_window` (server local time), one
+/// user after the other. Cheap when nothing changed (see `Store::scan_quick`).
+fn spawn_scan_task(state: &AppState) {
+    let cfg = &state.config;
+    if cfg.scan_interval_mins == 0 {
+        return;
+    }
+    let Some(window) = rustbucket::config::parse_window(&cfg.scan_window) else {
+        tracing::warn!(window = %cfg.scan_window, "invalid scan window, background scan off");
+        return;
+    };
+    let (pool, store) = (state.pool.clone(), state.store.clone());
+    let (every, settle) = (cfg.scan_interval_mins, cfg.scan_settle_secs);
+    let zone = jiff::Zoned::now();
+    tracing::info!(
+        every_mins = every,
+        window = %cfg.scan_window,
+        settle_secs = settle,
+        time_zone = zone.time_zone().iana_name().unwrap_or("unknown (UTC offset only)"),
+        local_time = %zone.strftime("%H:%M"),
+        "background scan on"
+    );
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(every * 60));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await; // the first tick is immediate: wait one full interval after start
+        loop {
+            tick.tick().await;
+            let now = jiff::Zoned::now();
+            let minute = now.hour() as u32 * 60 + now.minute() as u32;
+            if !rustbucket::config::in_window(window, minute) {
+                continue;
+            }
+            let users: Vec<(i64, String)> =
+                match sqlx::query_as("SELECT id, uid FROM users ORDER BY uid")
+                    .fetch_all(&pool)
+                    .await
+                {
+                    Ok(u) => u,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "background scan: cannot list users");
+                        continue;
+                    }
+                };
+            for (id, uid) in users {
+                let owner = rustbucket::storage::Owner {
+                    id,
+                    uid: uid.clone(),
+                };
+                match store.scan_quick(&owner, settle).await {
+                    Ok(r) if r == rustbucket::storage::ScanReport::default() => {}
+                    Ok(r) => tracing::info!(
+                        user = %uid, added = r.added, updated = r.updated, removed = r.removed,
+                        "background scan picked up changes"
+                    ),
+                    Err(e) => tracing::warn!(user = %uid, error = %e, "background scan failed"),
+                }
+            }
+        }
+    });
 }

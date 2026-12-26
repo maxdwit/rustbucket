@@ -267,3 +267,56 @@ fn uid_must_be_a_safe_path_component() {
         assert!(db::valid_uid(good), "{good:?}");
     }
 }
+
+fn age(p: &std::path::Path, secs: u64) {
+    let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+    std::fs::File::options()
+        .write(true)
+        .open(p)
+        .unwrap()
+        .set_modified(t)
+        .unwrap();
+}
+
+#[tokio::test]
+async fn quick_scan_imports_settled_files_and_defers_fresh_ones() {
+    let e = env().await;
+    put(&e, "known.txt", b"one").await;
+    // nothing changed: no-op
+    assert_eq!(
+        e.store.scan_quick(&e.owner, 60).await.unwrap(),
+        ScanReport::default()
+    );
+    let (etag0, _) = root(&e).await;
+
+    std::fs::write(files(&e).join("fresh.gif"), b"still copying").unwrap(); // mtime = now
+    std::fs::write(files(&e).join("old.gif"), b"copied a while ago").unwrap();
+    age(&files(&e).join("old.gif"), 300);
+    let r = e.store.scan_quick(&e.owner, 60).await.unwrap();
+    assert_eq!((r.added, r.updated, r.removed), (1, 0, 0), "only old.gif");
+    assert!(e.store.get(&e.owner, "old.gif").await.unwrap().is_some());
+    assert!(e.store.get(&e.owner, "fresh.gif").await.unwrap().is_none());
+    assert_ne!(root(&e).await.0, etag0, "root etag changed so clients sync");
+
+    // fresh in-place edit of a known file is deferred too, and a later round takes both
+    std::fs::write(files(&e).join("known.txt"), b"one two three").unwrap();
+    assert_eq!(
+        e.store.scan_quick(&e.owner, 60).await.unwrap(),
+        ScanReport::default()
+    );
+    let r = e.store.scan_quick(&e.owner, 0).await.unwrap();
+    assert_eq!((r.added, r.updated), (1, 1));
+    assert_eq!(
+        e.store
+            .get(&e.owner, "known.txt")
+            .await
+            .unwrap()
+            .unwrap()
+            .size,
+        13
+    );
+
+    // deletion is picked up at once
+    std::fs::remove_file(files(&e).join("old.gif")).unwrap();
+    assert_eq!(e.store.scan_quick(&e.owner, 60).await.unwrap().removed, 1);
+}
