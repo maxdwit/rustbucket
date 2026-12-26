@@ -3,6 +3,11 @@
 All notable changes to this public preview. Newest first. The version is the one in `Cargo.toml`
 (`make bump-version`); every build is also stamped with its date and commit (Admin > About, `rustbucket version`).
 
+## Unreleased (2026-12-26)
+
+### Changed
+- Weekly dependency update (19 crates, among them `tokio` 1.55, `zip` 9.10.1, `cc` 1.16, `rustix` 1.1.7, `thiserror` 2.0.24). No advisories open; image scan clean.
+
 ## Unreleased (2026-12-20)
 
 ### Changed
